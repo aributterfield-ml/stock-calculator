@@ -6,6 +6,12 @@ def _arithmetic_returns(closes):
     return [(closes[i] / closes[i - 1] - 1.0) for i in range(1, len(closes))]
 
 
+def calculate_peg(pe, growth):
+    if not pe or not growth:
+        return None
+    return pe / (growth * 100)
+
+
 def calculate_weekly_return(closes):
     if len(closes) < 2:
         return None

@@ -3,22 +3,18 @@ from app import app
 from extensions import db
 from forms import TaskForm, DeleteTaskForm, ClearAllForm
 from calculations import (
+    calculate_peg,
     calculate_weekly_return,
     calculate_weekly_return_std,
     calculate_sharpe_ratio,
 )
 import uuid
-import os
-import time
-import requests
+import yfinance as yf
 from io import BytesIO
 import pandas as pd
 from models import Task, Visitor
-from datetime import datetime, timedelta
+from datetime import datetime
 from flask import current_app
-
-AV_BASE_URL = 'https://www.alphavantage.co/query'
-AV_API_KEY = os.environ.get('ALPHA_VANTAGE_API_KEY')
 
 
 @app.route('/', methods=['GET', 'POST'])
@@ -53,74 +49,45 @@ def index():
             except Exception:
                 return None
 
-        def _av_float(v):
-            if v is None or v == 'None' or v == '':
-                return None
-            return _safe_float(v)
-
-        # Lookup + fundamentals via Alpha Vantage
+        # Lookup + fundamentals via Yahoo Finance
         try:
-            overview_resp = requests.get(
-                AV_BASE_URL,
-                params={'function': 'OVERVIEW', 'symbol': ticker_input, 'apikey': AV_API_KEY},
-                timeout=10,
-            )
-            overview_resp.raise_for_status()
-            overview = overview_resp.json()
+            tk = yf.Ticker(ticker_input)
+            info = tk.info or {}
         except Exception:
-            current_app.logger.exception(f'Alpha Vantage overview lookup failed for {ticker_input}')
-            flash(f'Failed to lookup {ticker_input}.')
+            current_app.logger.exception(f'yfinance lookup failed for {ticker_input}')
+            flash(f'Failed to lookup {ticker_input}. Yahoo Finance is rate limiting this application.')
             return redirect(url_for('index'))
 
-        if overview and ('Information' in overview or 'Note' in overview):
-            current_app.logger.warning(f'Alpha Vantage rate limited for {ticker_input}: {overview}')
-            flash('Alpha Vantage API rate limit reached. Please try again later.')
-            return redirect(url_for('index'))
-
-        if overview and 'Error Message' in overview:
-            current_app.logger.warning(f'Alpha Vantage error for {ticker_input}: {overview}')
-            flash(f'Failed to lookup {ticker_input}.')
-            return redirect(url_for('index'))
-
-        if not overview or 'Symbol' not in overview:
-            current_app.logger.warning(f'Alpha Vantage overview returned no data for {ticker_input}: {overview}')
+        # Basic existence check
+        if not info or (not info.get('shortName') and not info.get('longName') and info.get('regularMarketPrice') is None and not info.get('symbol')):
+            current_app.logger.warning(f'yfinance returned no data for {ticker_input}')
             flash(f'Ticker {ticker_input} not found.')
             return redirect(url_for('index'))
 
-        company = overview.get('Name')
-        pe = _av_float(overview.get('PERatio'))
-        peg = _av_float(overview.get('PEGRatio'))
-        roe = _av_float(overview.get('ReturnOnEquityTTM'))
+        company = info.get('shortName') or info.get('longName') or None
+        pe = _safe_float(info.get('trailingPE'))
+        peg = _safe_float(info.get('trailingPegRatio'))
+        if peg is None:
+            peg = calculate_peg(pe, _safe_float(info.get('earningsGrowth')))
+        roe = _safe_float(info.get('returnOnEquity'))
 
         # Compute return/risk stats from 5y of weekly closes
-        # (Alpha Vantage's free tier gates full daily history behind a paid plan;
-        # weekly history is free and unrestricted, and is a standard sampling
-        # interval for multi-year risk/return statistics.)
         sharpe_val = None
         weekly_return_val = None
         weekly_return_std_val = None
         try:
-            # Alpha Vantage's free tier throttles bursts to ~1 request/second;
-            # the OVERVIEW call above counts against that too.
-            time.sleep(1.1)
-            weekly_resp = requests.get(
-                AV_BASE_URL,
-                params={'function': 'TIME_SERIES_WEEKLY', 'symbol': ticker_input, 'apikey': AV_API_KEY},
-                timeout=15,
-            )
-            weekly_resp.raise_for_status()
-            weekly_data = weekly_resp.json()
-            series = weekly_data.get('Weekly Time Series', {})
-            if not series:
-                current_app.logger.warning(f'Alpha Vantage weekly series empty for {ticker_input}: {weekly_data}')
-            cutoff = (datetime.utcnow() - timedelta(days=5 * 365)).strftime('%Y-%m-%d')
-            sorted_dates = sorted(d for d in series if d >= cutoff)
-            closes = [float(series[d]['4. close']) for d in sorted_dates]
+            hist = tk.history(period='5y', interval='1wk')
+            closes = []
+            if hist is not None and not hist.empty and 'Close' in hist:
+                # convert to plain floats
+                closes = [float(x) for x in hist['Close'].dropna().tolist()]
+            if not closes:
+                current_app.logger.warning(f'yfinance weekly history empty for {ticker_input}')
             weekly_return_val = calculate_weekly_return(closes)
             weekly_return_std_val = calculate_weekly_return_std(closes)
             sharpe_val = calculate_sharpe_ratio(weekly_return_val, weekly_return_std_val)
         except Exception:
-            current_app.logger.exception(f'Alpha Vantage weekly history fetch failed for {ticker_input}')
+            current_app.logger.exception(f'yfinance weekly history fetch failed for {ticker_input}')
             sharpe_val = None
             weekly_return_val = None
             weekly_return_std_val = None
@@ -132,8 +99,8 @@ def index():
             peg=peg,
             roe=roe,
             sharpe_ratio=sharpe_val,
-            weekly_return=weekly_return_val,
-            weekly_return_std=weekly_return_std_val,
+            weekly_return=_safe_float(weekly_return_val),
+            weekly_return_std=_safe_float(weekly_return_std_val),
             visitor_uuid=visitor_uuid,
         )
         db.session.add(task)

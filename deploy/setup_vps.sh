@@ -78,6 +78,3 @@ ufw allow 443/tcp
 ufw --force enable
 
 echo "==> Done: https://$DOMAIN"
-if grep -q 'key-from-alphavantage.co' "$APP_DIR/.env" 2>/dev/null; then
-  echo "==> Set ALPHA_VANTAGE_API_KEY in $APP_DIR/.env, then: systemctl restart stock-calculator"
-fi

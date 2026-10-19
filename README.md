@@ -1,6 +1,6 @@
 # Stock Calculator
 
-A Flask web app for tracking and comparing stock valuation and risk metrics. Add a ticker and the app pulls live data from Alpha Vantage to compute valuation ratios and 5-year weekly risk/return statistics, stored per-browser-session.
+A Flask web app for tracking and comparing stock valuation and risk metrics. Add a ticker and the app pulls live data from Yahoo Finance to compute valuation ratios and 5-year weekly risk/return statistics, stored per-browser-session.
 
 ![Stock Calculator screenshot](docs/screenshot.png)
 
@@ -8,7 +8,7 @@ A Flask web app for tracking and comparing stock valuation and risk metrics. Add
 
 ## Features
 
-- Add any publicly traded ticker and pull live fundamentals via Alpha Vantage
+- Add any publicly traded ticker and pull live fundamentals via Yahoo Finance
 - View valuation metrics at a glance: P/E, PEG, and ROE
 - View 5-year return, risk, and risk-adjusted performance: Weekly Return, Weekly Std. Dev., and Sharpe Ratio
 - Sort any metric column ascending or descending
@@ -18,7 +18,7 @@ A Flask web app for tracking and comparing stock valuation and risk metrics. Add
 
 ## Tech Stack
 
-Flask, Flask-WTF, Flask-SQLAlchemy, SQLite, Alpha Vantage API, pandas, NumPy, APScheduler, Bootstrap 4, pytest, python-dotenv, gunicorn, Caddy
+Flask, Flask-WTF, Flask-SQLAlchemy, SQLite, yfinance, pandas, NumPy, APScheduler, Bootstrap 4, pytest, python-dotenv, gunicorn, Caddy
 
 ## Run Locally
 
@@ -42,7 +42,7 @@ Flask, Flask-WTF, Flask-SQLAlchemy, SQLite, Alpha Vantage API, pandas, NumPy, AP
    pip install -r requirements.txt
    ```
 
-4. Copy `.env.example` to `.env` and fill in a real `ALPHA_VANTAGE_API_KEY` (free at alphavantage.co). `SECRET_KEY` is optional for local dev (falls back to an insecure default) but should always be set to a real value in any public deployment.
+4. Copy `.env.example` to `.env`. `SECRET_KEY` is optional for local dev (falls back to an insecure default) but should always be set to a real value in any public deployment.
 
 5. Run the app:
    ```bash
@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/ari-butterfield/stock-calculator/ma
 bash setup_vps.sh [domain]   # omit domain to get a sslip.io hostname
 ```
 
-Set `ALPHA_VANTAGE_API_KEY` in `/opt/stock-calculator/.env`, then `systemctl restart stock-calculator`. Re-run the script anytime to pull and redeploy.
+Re-run the script anytime to pull and redeploy.
 
 ## License
 
